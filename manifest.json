@@ -3,6 +3,7 @@
   "short_name": "Excel Öğren",
   "description": "Semih için sıfırdan Excel dersleri",
   "lang": "tr",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -47,7 +47,7 @@ function toast(msg) { U.toast = msg; render(); clearTimeout(toast.t); toast.t = 
 function applyTheme() {
   const dark = S.theme === 'dark' || (S.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', dark ? '#0E1424' : '#FAF8F4');
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', dark ? '#121212' : '#FAF8F4');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
