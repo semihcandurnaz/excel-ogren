@@ -18,6 +18,8 @@ const I = {
   bulb: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>',
   down: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M6 14l6 6 6-6"/></svg>',
   lock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  book: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',
+  undo: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>',
   caret: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
 };
 
@@ -28,7 +30,7 @@ function load() { try { const s = JSON.parse(localStorage.getItem(LS_KEY)); if (
 function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) {} }
 
 // Ekran durumu (kaydedilmez)
-const U = { route: 'home', sel: null, editing: false, fb: null, hint: false, showAns: false, attempts: 0, chosen: null, menu: null, shuffles: {}, toast: null, restore: false, confirmReset: false, cardDir: 0 };
+const U = { route: 'home', sel: null, editing: false, fb: null, hint: false, showAns: false, attempts: 0, chosen: null, menu: null, notes: null, shuffles: {}, toast: null, restore: false, confirmReset: false, cardDir: 0 };
 
 /* ---------------- Yardımcılar ---------------- */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -40,7 +42,7 @@ function shuffled(key, n) {
 }
 function nextLesson() { return L.find(l => !S.done[l.id]) || null; }
 function isUnlocked(id) { if (S.done[id]) return true; const n = nextLesson(); return n && n.id === id; }
-function fmtDur(sec) { const m = Math.round(sec / 60); if (m < 60) return m + ' dk'; return Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk'; }
+function fmtDur(sec) { if (sec < 60) return sec > 0 ? '1 dakikadan az' : '0 dk'; const m = Math.round(sec / 60); if (m < 60) return m + ' dk'; return Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk'; }
 function toast(msg) { U.toast = msg; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { U.toast = null; render(); }, 2600); }
 
 /* ---------------- Tema ---------------- */
@@ -57,14 +59,14 @@ function startLesson(id) {
   S.paused = S.paused || {};
   if (S.cur && S.cur.id !== id && S.cur.phase !== 'done') S.paused[S.cur.id] = S.cur;
   if (!S.cur || S.cur.id !== id || S.cur.phase === 'done') {
-    S.cur = S.paused[id] || { id, phase: 'intro', i: 0, cells: JSON.parse(JSON.stringify(l.sheet.cells)), filter: null, sort: null, answers: {}, seconds: 0 };
+    S.cur = S.paused[id] || { id, phase: 'intro', i: 0, cells: JSON.parse(JSON.stringify(l.sheet.cells)), filter: null, sort: null, answers: {}, seconds: 0, maxTask: 0, snap: {} };
     delete S.paused[id];
   }
   if (!S.started) S.started = todayKey();
   resetTaskUI(); U.route = 'lesson'; save();
   history.pushState({ r: 'lesson' }, ''); render(); scrollTop();
 }
-function resetTaskUI() { U.sel = null; U.editing = false; U.fb = null; U.hint = false; U.showAns = false; U.attempts = 0; U.chosen = null; U.menu = null; }
+function resetTaskUI() { U.sel = null; U.editing = false; U.fb = null; U.hint = false; U.showAns = false; U.attempts = 0; U.chosen = null; U.menu = null; U.notes = null; }
 function scrollTop() { window.scrollTo(0, 0); }
 function curLesson() { return S.cur ? lessonById(S.cur.id) : null; }
 
@@ -74,6 +76,29 @@ function phaseProgress(cur, l) {
   if (cur.phase === 'practice') return [1, cur.i / l.tasks.length, 0];
   if (cur.phase === 'quiz') return [1, 1, cur.i / l.quiz.length];
   return [1, 1, 1];
+}
+
+/* ---------------- Adım gezintisi ---------------- */
+function practiceDone(c, l) { return (c.maxTask || 0) >= l.tasks.length; }
+function firstUnanswered(c, l) { for (let i = 0; i < l.quiz.length; i++) if (c.answers[i] === undefined) return i; return l.quiz.length - 1; }
+function isFirstStep(c) { return c.phase === 'intro' && c.i === 0; }
+function goPrev() {
+  const c = S.cur, l = curLesson(); if (!c) return;
+  if (c.phase === 'intro') { if (c.i > 0) c.i--; }
+  else if (c.phase === 'practice') { if (c.i > 0) c.i--; else { c.phase = 'intro'; c.i = l.intro.length - 1; } }
+  else if (c.phase === 'quiz') { if (c.i > 0) c.i--; else { c.phase = 'practice'; c.i = l.tasks.length - 1; } }
+  resetTaskUI(); save(); render(); scrollTop();
+}
+function enterTask() {
+  const c = S.cur; c.snap = c.snap || {};
+  if (!c.snap[c.i] && c.i >= (c.maxTask || 0)) c.snap[c.i] = { cells: JSON.parse(JSON.stringify(c.cells)), filter: c.filter, sort: c.sort };
+}
+function jumpPhase(ph) {
+  const c = S.cur, l = curLesson();
+  if (ph === 'intro') { c.phase = 'intro'; c.i = 0; }
+  else if (ph === 'practice') { if (!c.introDone) return toast('Alıştırma, anlatımı bitirince açılır.'); c.phase = 'practice'; c.i = Math.min(c.maxTask || 0, l.tasks.length - 1); enterTask(); }
+  else if (ph === 'quiz') { if (!practiceDone(c, l)) return toast('Mini sınav, alıştırmaları bitirince açılır.'); c.phase = 'quiz'; c.i = firstUnanswered(c, l); }
+  resetTaskUI(); save(); render(); scrollTop();
 }
 
 /* ---------------- Tablo motoru bağlantısı ---------------- */
@@ -102,11 +127,16 @@ function fillDown(from, to) {
   for (let r = A.r + 1; r <= B.r; r++) S.cur.cells[X.addr(A.c, r)] = X.shiftFormula(raw, r - A.r, 0);
   save();
 }
+function normalizeInput(txt) {
+  // Telefon klavyelerinin “akıllı” tırnak ve işaretlerini Excel'in anlayacağı hâle getir
+  return (txt || '').replace(/[“”„‟″〝〞＂]/g, '"').replace(/[‘’‚‛′]/g, "'").replace(/[；]/g, ';').replace(/[：]/g, ':').replace(/[＝]/g, '=').replace(/\u00A0/g, ' ').replace(/×/g, '*').replace(/÷/g, '/');
+}
 function commitValue(a, txt) {
-  txt = (txt || '').trim();
+  txt = normalizeInput(txt).trim();
   if (txt === '') delete S.cur.cells[a];
   else if (txt.startsWith('=')) S.cur.cells[a] = txt;
   else if (X.isNumStr(txt)) S.cur.cells[a] = X.toNum(txt);
+  else if (/^-?[\d.,]+\s*(₺|tl|TL)$/.test(txt) && X.isNumStr(txt.replace(/\s*(₺|tl|TL)$/, ''))) S.cur.cells[a] = X.toNum(txt.replace(/\s*(₺|tl|TL)$/, ''));
   else S.cur.cells[a] = txt;
   save();
 }
@@ -168,6 +198,19 @@ function checkTask(t, l) {
   return { ok: true };
 }
 
+function answerText(t) {
+  if (t.answer) return t.answer;
+  switch (t.type) {
+    case 'select': return t.cell + ' hücresine dokun';
+    case 'value': return t.checks.map(c => c.cell + ' = ' + c.equals).join(' · ');
+    case 'sort': return t.col + ' sütununun harfine dokun → ' + (t.dir === 'asc' ? 'artan (A → Z / küçükten büyüğe)' : 'azalan (büyükten küçüğe)');
+    case 'filter': return t.col + ' sütununun harfine dokun → ' + t.value;
+    case 'fill': return t.from + ' hücresine dokun → Aşağı doldur';
+    case 'choice': return t.options[t.correct];
+  }
+  return '';
+}
+
 /* ---------------- Ekranlar ---------------- */
 function render() {
   applyTheme();
@@ -176,6 +219,7 @@ function render() {
   else if (U.route === 'lessons') html = viewLessons() + nav();
   else if (U.route === 'progress') html = viewProgress() + nav();
   else html = viewHome() + nav();
+  if (U.notes) html += notesOverlay(lessonById(U.notes));
   if (U.toast) html += '<div class="toast" role="status">' + esc(U.toast) + '</div>';
   const scrollY = window.scrollY; const sw = document.querySelector('.sheet-wrap'); const sx = sw ? [sw.scrollLeft, sw.scrollTop] : null;
   const ae = document.activeElement; const hadFx = ae && ae.id === 'fx'; const caret = hadFx ? [ae.selectionStart, ae.selectionEnd] : null;
@@ -225,7 +269,8 @@ function viewLessons() {
   const item = l => {
     const done = S.done[l.id]; const now = n && n.id === l.id; const lock = !isUnlocked(l.id);
     const right = done ? '<span class="chip" style="background:var(--greenSoft);color:var(--greenInk)">%' + Math.round(done.score / done.total * 100) + '</span>' : now ? '<span class="chip" style="background:var(--orangeSoft);color:var(--orangeInk)">Şimdi</span>' : '<span class="muted">' + I.lock + '</span>';
-    return '<button class="lesson-item' + (done ? ' done' : now ? ' now' : lock ? ' lock' : '') + '" data-act="open" data-id="' + l.id + '"' + (lock ? ' disabled' : '') + '><div class="num">' + (done ? I.check : l.id) + '</div><div style="flex:1;min-width:0"><div class="t">' + esc(l.title) + '</div><div class="s">' + esc(l.short) + ' · 40 dk</div></div>' + right + '</button>';
+    return '<div style="display:flex;flex-direction:column;gap:6px"><button class="lesson-item' + (done ? ' done' : now ? ' now' : lock ? ' lock' : '') + '" data-act="open" data-id="' + l.id + '"' + (lock ? ' disabled' : '') + '><div class="num">' + (done ? I.check : l.id) + '</div><div style="flex:1;min-width:0"><div class="t">' + esc(l.title) + '</div><div class="s">' + esc(l.short) + ' · 40 dk</div></div>' + right + '</button>' +
+      (done ? '<button class="btn btn-sm btn-ghost" style="align-self:flex-start;margin-left:4px" data-act="notes" data-id="' + l.id + '">' + I.book + 'Konu özetini oku</button>' : '') + '</div>';
   };
   const up = u => '<div class="lesson-item lock"><div class="num">' + u.id + '</div><div style="flex:1;min-width:0"><div class="t">' + esc(u.title) + '</div><div class="s">' + esc(u.short) + '</div></div><span class="chip" style="background:var(--soft);color:var(--mute)">Yakında</span></div>';
   return '<main class="scroll"><h1 class="h-display" style="font-size:28px">Dersler</h1>' +
@@ -255,9 +300,10 @@ function viewProgress() {
 function viewLesson() {
   const l = curLesson(); const c = S.cur; const pp = phaseProgress(c, l);
   const names = { intro: 'Anlatım', practice: 'Alıştırma · Görev ' + (c.i + 1) + ' / ' + l.tasks.length, quiz: 'Mini sınav · Soru ' + (c.i + 1) + ' / ' + l.quiz.length, done: 'Ders tamamlandı' };
-  const top = '<header class="topbar"><div class="row"><button class="icon-btn" data-act="exit" aria-label="Derse ara ver">' + I.back + '</button><div style="flex:1;min-width:0"><div class="sub">Ders ' + l.id + ' · ' + esc(l.title) + '</div><div class="ttl">' + names[c.phase] + '</div></div>' +
-    (c.phase === 'intro' ? '<div class="muted" style="font-size:12.5px;font-weight:600">' + (c.i + 1) + ' / ' + l.intro.length + '</div>' : '') + '</div>' +
-    '<div class="segs">' + pp.map(v => '<div><i style="width:' + Math.round(v * 100) + '%"></i></div>').join('') + '</div></header>';
+  const segName = ['Anlatım', 'Alıştırma', 'Mini sınav'], segKey = ['intro', 'practice', 'quiz'];
+  const top = '<header class="topbar"><div class="row"><button class="icon-btn" data-act="exit" aria-label="Dersten çık, ilerleme kaydedilir">' + I.x + '</button><div style="flex:1;min-width:0"><div class="sub">Ders ' + l.id + ' · ' + esc(l.title) + '</div><div class="ttl">' + names[c.phase] + '</div></div>' +
+    (c.phase === 'intro' ? '<div class="muted" style="font-size:12.5px;font-weight:600">' + (c.i + 1) + ' / ' + l.intro.length + '</div>' : '<button class="btn btn-sm btn-ghost" style="min-height:40px" data-act="notes" data-id="' + l.id + '" aria-label="Konu anlatımını aç">' + I.book + 'Konu</button>') + '</div>' +
+    '<div class="segs">' + pp.map((v, k) => '<button class="seg-b' + (c.phase === segKey[k] ? ' on' : '') + '" data-act="phase" data-ph="' + segKey[k] + '" aria-label="' + segName[k] + ' bölümüne git"><div class="bar"><i style="width:' + Math.round(v * 100) + '%"></i></div><span>' + segName[k] + '</span></button>').join('') + '</div></header>';
   if (c.phase === 'intro') return top + viewIntro(l, c);
   if (c.phase === 'practice') return top + viewPractice(l, c);
   if (c.phase === 'quiz') return top + viewQuiz(l, c);
@@ -325,8 +371,12 @@ function taskUsesSheetInput(t) { return ['value', 'formula', 'fill'].includes(t.
 
 function viewPractice(l, c) {
   const t = l.tasks[c.i];
-  let body = '<section class="card task-card"><div class="kicker">Görev ' + (c.i + 1) + '</div><div class="task-text">' + t.text + '</div>' +
-    (t.hint ? (U.hint ? '<div class="hint">' + I.bulb + ' ' + esc(t.hint) + '</div>' : '<button class="btn btn-sm btn-ghost" style="align-self:flex-start" data-act="hint">İpucu göster</button>') : '') + '</section>';
+  const reviewing = c.i < (c.maxTask || 0);
+  if (reviewing && !U.fb) { U.fb = { ok: true, title: 'Bu görevi tamamladın' }; if (t.type === 'choice') U.chosen = t.correct; if (t.type === 'select' && !U.sel) U.sel = t.cell; }
+  const canReset = !reviewing && c.snap && c.snap[c.i] && t.type !== 'choice' && t.type !== 'select';
+  let body = '<section class="card task-card"><div class="between" style="align-items:center"><div class="kicker">Görev ' + (c.i + 1) + (reviewing ? ' · tamamlandı' : '') + '</div>' +
+    (canReset ? '<button class="btn btn-sm btn-ghost" style="min-height:32px;padding:0 10px;font-size:12.5px" data-act="resetTask">' + I.undo + 'Tabloyu sıfırla</button>' : '') + '</div><div class="task-text">' + t.text + '</div>' +
+    (t.hint && !reviewing ? (U.hint ? '<div class="hint">' + I.bulb + ' ' + esc(t.hint) + '</div>' : '<button class="btn btn-sm btn-ghost" style="align-self:flex-start" data-act="hint">İpucu göster</button>') : '') + '</section>';
   body += viewSheet(l, t);
   if (U.sel) {
     const raw = S.cur.cells[U.sel];
@@ -347,13 +397,14 @@ function viewPractice(l, c) {
     const canEdit = U.sel && editable.has(U.sel) && t.type !== 'fill';
     const raw = U.sel ? S.cur.cells[U.sel] : '';
     bar += '<div class="row" style="gap:8px"><div class="cellname" aria-label="Seçili hücre">' + (U.sel || '—') + '</div><label for="fx" style="position:absolute;width:1px;height:1px;overflow:hidden">Hücre içeriği</label>' +
-      '<input id="fx" class="fx-input" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" ' + (canEdit ? '' : 'disabled ') + 'placeholder="' + (U.sel ? (canEdit ? 'Yaz…' : 'Bu hücre bu görevde değişmiyor') : 'Bir hücreye dokun') + '" value="' + esc(raw === undefined ? '' : (typeof raw === 'number' ? String(raw).replace('.', ',') : raw)) + '">' +
+      '<input id="fx" class="fx-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" ' + (canEdit ? '' : 'disabled ') + 'placeholder="' + (U.sel ? (canEdit ? 'Yaz…' : 'Bu hücre bu görevde değişmiyor') : 'Bir hücreye dokun') + '" value="' + esc(raw === undefined ? '' : (typeof raw === 'number' ? String(raw).replace('.', ',') : raw)) + '">' +
       (canEdit ? '<button class="sq ok" data-act="commit" aria-label="Tamam">' + I.check + '</button><button class="sq x" data-act="cancel" aria-label="Vazgeç">' + I.x + '</button>' : '') + '</div>';
     if (canEdit && (l.sheet.keys || []).length) bar += '<div class="keys">' + l.sheet.keys.map(k => '<button class="key" data-act="key" data-k="' + esc(k) + '">' + esc(k) + '</button>').join('') + '</div>';
   }
   bar += '<div class="row">';
+  bar += '<button class="btn btn-ghost" style="width:52px;flex:0 0 52px;padding:0" data-act="prev" aria-label="' + (c.i === 0 ? 'Anlatıma dön' : 'Önceki görev') + '">' + I.back + '</button>';
   if (l.sheet.fill && t.type === 'fill' && !(U.fb && U.fb.ok)) bar += '<button class="btn btn-ghost" style="flex:1" data-act="fill">' + I.down + 'Aşağı doldur</button>';
-  if (U.fb && U.fb.ok) bar += '<button class="btn btn-green" data-act="nextTask">' + (c.i === l.tasks.length - 1 ? 'Mini sınava geç' : 'Sonraki görev') + I.arrow + '</button>';
+  if (U.fb && U.fb.ok) bar += '<button class="btn btn-green" style="flex:1" data-act="nextTask">' + (c.i === l.tasks.length - 1 ? 'Mini sınava geç' : 'Sonraki görev') + I.arrow + '</button>';
   else bar += '<button class="btn btn-navy" style="flex:1" data-act="check">Kontrol et</button>';
   bar += '</div></div></div>';
   const pad = taskUsesSheetInput(t) ? 'padding-bottom:230px' : 'padding-bottom:110px';
@@ -361,9 +412,10 @@ function viewPractice(l, c) {
 }
 
 function fbBox(fb, t) {
-  if (fb.ok) return '<div class="fb ok fade" role="status"><div class="ic" style="color:#fff">' + I.check + '</div><div><b class="t">' + (fb.title || 'Doğru!') + '</b><div style="font-size:13.5px;line-height:1.45">' + esc(t.explain || '') + '</div></div></div>';
+  if (fb.ok) return '<div class="fb ok fade" role="status"><div class="ic" style="color:#fff">' + I.check + '</div><div><b class="t">' + esc(fb.title || 'Doğru!') + '</b><div style="font-size:13.5px;line-height:1.45">' + esc(t.explain || '') + '</div>' + (fb.title ? '<div style="font-size:12.5px;margin-top:4px;opacity:.85">Cevap: <b style="font-family:var(--mono)">' + esc(answerText(t)) + '</b></div>' : '') + '</div></div>';
   let h = '<div class="fb no fade" role="status"><div class="ic" style="color:#fff">' + I.x + '</div><div style="flex:1"><b class="t">Henüz değil</b><div style="font-size:13.5px;line-height:1.45">' + esc(fb.msg) + '</div>';
-  if (t.answer && U.attempts >= 2) h += U.showAns ? '<div style="margin-top:8px;font-size:13.5px">Cevap: <b style="font-family:var(--mono)">' + esc(t.answer) + '</b></div>' : '<button class="btn btn-sm btn-ghost" style="margin-top:8px" data-act="showAns">Cevabı göster</button>';
+  const ans = answerText(t);
+  if (ans && U.attempts >= 2) h += U.showAns ? '<div style="margin-top:8px;font-size:13.5px">Cevap: <b style="font-family:var(--mono)">' + esc(ans) + '</b>' + (t.type === 'choice' ? '' : '<div class="muted" style="font-size:12.5px;margin-top:4px">Kendin yazıp “Kontrol et”e bas, böylece eline yerleşir.</div>') + '</div>' : '<button class="btn btn-sm btn-ghost" style="margin-top:8px" data-act="showAns">Cevabı göster</button>';
   return h + '</div></div>';
 }
 
@@ -398,7 +450,8 @@ function viewQuiz(l, c) {
     body += '<div class="fb ' + (ok ? 'ok' : 'no') + ' fade"><div class="ic" style="color:#fff">' + (ok ? I.check : I.x) + '</div><div><b class="t">' + (ok ? 'Doğru!' : 'Yanlış') + '</b><div style="font-size:13.5px;line-height:1.45">' + esc(q.explain) + '</div></div></div>';
   }
   return '<main class="lesson-body">' + body + '</main><div class="footer-bar"><div class="footer-in">' +
-    (ans !== undefined ? '<button class="btn btn-navy" data-act="nextQ">' + (c.i === l.quiz.length - 1 ? 'Sonucu gör' : 'Sonraki soru') + I.arrow + '</button>' : '<div class="muted" style="width:100%;text-align:center;font-size:13px;padding:14px 0">Bir cevap seç</div>') + '</div></div>';
+    '<button class="btn btn-ghost" style="width:52px;flex:0 0 52px;padding:0" data-act="prev" aria-label="' + (c.i === 0 ? 'Alıştırmaya dön' : 'Önceki soru') + '">' + I.back + '</button>' +
+    (ans !== undefined ? '<button class="btn btn-navy" style="flex:1" data-act="nextQ">' + (c.i === l.quiz.length - 1 ? 'Sonucu gör' : 'Sonraki soru') + I.arrow + '</button>' : '<div class="muted" style="flex:1;text-align:center;font-size:13px;padding:14px 0">Bir cevap seç</div>') + '</div></div>';
 }
 
 function viewDone(l, c) {
@@ -406,9 +459,21 @@ function viewDone(l, c) {
   const msg = pct >= 80 ? 'Harika gidiyorsun Semih!' : pct >= 50 ? 'İyi iş, birkaç konuyu tekrar etmek faydalı olur.' : 'Bu dersi yarın bir kez daha tekrar etmeni öneririm.';
   return '<main class="lesson-body" style="align-items:stretch;text-align:center;padding-top:30px">' +
     '<div class="card" style="display:flex;flex-direction:column;gap:8px;align-items:center;padding:26px 16px"><div class="kicker">Ders ' + l.id + ' tamamlandı</div><div class="score-big">' + d.score + '/' + d.total + '</div><div class="muted">mini sınavda doğru</div><div style="font-weight:700;font-size:16px;margin-top:6px">' + msg + '</div><div class="muted" style="font-size:13px">Bu derste ' + fmtDur(d.seconds || 0) + ' çalıştın.</div></div>' +
+    (function () { const wrong = l.quiz.map((q, i) => ({ q, i })).filter(o => c.answers[o.i] !== o.q.correct); if (!wrong.length) return ''; return '<section class="card" style="text-align:left;display:flex;flex-direction:column;gap:10px"><div class="kicker">Yanlış yaptığın sorular</div>' + wrong.map(o => '<div style="border-top:1px solid var(--line);padding-top:10px"><div style="font-weight:600;font-size:14px">' + esc(o.q.q) + '</div><div style="font-size:13px;margin-top:4px;color:var(--greenInk)">Doğrusu: ' + esc(o.q.options[o.q.correct]) + '</div><div class="muted" style="font-size:13px;margin-top:2px">' + esc(o.q.explain) + '</div></div>').join('') + '</section>'; })() +
     '<div class="note" style="text-align:left">' + I.case + '<div><b>Aklında kalsın:</b> ' + esc(l.why) + '</div></div>' +
+    '<button class="btn btn-ghost" data-act="notes" data-id="' + l.id + '">' + I.book + 'Konu özetini tekrar oku</button>' +
     (n ? '<div class="card" style="text-align:left"><div class="kicker">Yarın</div><div style="font-weight:700;margin-top:4px">' + esc(n.title) + '</div><div class="muted" style="font-size:13px">' + esc(n.short) + '</div></div>' : '<div class="card" style="text-align:left"><div class="kicker">Sırada</div><div style="font-weight:700;margin-top:4px">2. hafta dersleri yakında eklenecek</div></div>') +
     '</main><div class="footer-bar"><div class="footer-in">' + (pct < 60 ? '<button class="btn btn-ghost" data-act="redo" data-id="' + l.id + '">Tekrar et</button>' : '') + '<button class="btn btn-navy" data-act="finish">Ana sayfaya dön</button></div></div>';
+}
+
+function notesOverlay(l) {
+  if (!l) return '';
+  const cards = l.intro.map((k, i) => '<article class="icard" style="padding:14px 0;border-top:' + (i ? '1px solid var(--line)' : '0') + '">' + (k.tag ? '<div class="kicker">' + esc(k.tag) + '</div>' : '') + '<h2 style="font-size:19px">' + esc(k.title) + '</h2><div class="lead" style="font-size:14.5px">' + k.body + '</div>' +
+    (k.formula ? '<div class="formula">' + fmtFormula(k.formula) + '</div>' : '') + (k.table ? miniTable(k.table) : '') + (k.note ? '<div class="note">' + I.bulb + '<div>' + esc(k.note) + '</div></div>' : '') + '</article>').join('');
+  return '<div class="sheet-backdrop" data-act="notesClose"><div class="sheet-panel notes-panel" role="dialog" aria-label="Konu anlatımı" style="max-height:88vh"><div class="grab"></div>' +
+    '<div class="between" style="align-items:center"><div><div class="kicker">Ders ' + l.id + ' · konu anlatımı</div><div class="h-display" style="font-size:20px">' + esc(l.title) + '</div></div><button class="icon-btn" data-act="notesClose" aria-label="Kapat">' + I.x + '</button></div>' +
+    cards + '<div class="note" style="background:var(--greenSoft)">' + I.case + '<div><b>İşte karşına çıkar:</b> ' + esc(l.why) + '</div></div>' +
+    '<button class="btn btn-navy" style="margin-top:6px" data-act="notesClose">Kapat ve devam et</button></div></div>';
 }
 
 /* ---------------- Olaylar ---------------- */
@@ -440,7 +505,7 @@ $app.addEventListener('click', ev => {
   }
   const el = ev.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
-  if (act === 'menuClose' && ev.target !== el && el.classList.contains('sheet-backdrop')) return;
+  if ((act === 'menuClose' || act === 'notesClose') && ev.target !== el && el.classList.contains('sheet-backdrop')) return;
   handle(act, el);
 });
 
@@ -449,11 +514,16 @@ function handle(act, el) {
   switch (act) {
     case 'route': U.route = el.dataset.r; U.restore = false; U.confirmReset = false; render(); scrollTop(); break;
     case 'open': { const id = +el.dataset.id; if (!isUnlocked(id)) return; startLesson(id); break; }
-    case 'exit': U.route = 'home'; resetTaskUI(); save(); render(); scrollTop(); break;
+    case 'exit': U.route = 'home'; resetTaskUI(); save(); render(); scrollTop(); toast('İlerlemen kaydedildi, kaldığın yerden devam edebilirsin.'); break;
     case 'hideInstall': S.hideInstall = true; save(); render(); break;
     case 'install': if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.finally(() => { deferredPrompt = null; render(); }); } break;
-    case 'introNext': if (c.i < l.intro.length - 1) c.i++; else { c.phase = 'practice'; c.i = 0; resetTaskUI(); } save(); render(); scrollTop(); break;
-    case 'introPrev': if (c.i > 0) c.i--; save(); render(); scrollTop(); break;
+    case 'introNext': if (c.i < l.intro.length - 1) c.i++; else { c.introDone = true; c.phase = 'practice'; c.i = Math.min(c.maxTask || 0, l.tasks.length - 1); resetTaskUI(); enterTask(); } save(); render(); scrollTop(); break;
+    case 'introPrev': goPrev(); break;
+    case 'prev': goPrev(); break;
+    case 'phase': jumpPhase(el.dataset.ph); break;
+    case 'notes': history.pushState({ r: 'notes' }, ''); U.notes = +el.dataset.id; U.menu = null; render(); { const o = document.querySelector('.notes-panel'); if (o) o.scrollTop = 0; } break;
+    case 'notesClose': U.notes = null; render(); break;
+    case 'resetTask': { const sn = c.snap && c.snap[c.i]; if (sn) { c.cells = JSON.parse(JSON.stringify(sn.cells)); c.filter = sn.filter; c.sort = sn.sort; save(); } U.sel = null; U.fb = null; U.menu = null; toast('Tablo bu görevin başındaki hâline döndü.'); break; }
     case 'hint': U.hint = true; render(); break;
     case 'showAns': U.showAns = true; render(); break;
     case 'choose': U.chosen = +el.dataset.i; U.fb = null; render(); break;
@@ -468,13 +538,13 @@ function handle(act, el) {
     }
     case 'check': {
       const t = l.tasks[c.i]; const fx = document.getElementById('fx');
-      if (fx && !fx.disabled && U.sel) { const raw = c.cells[U.sel]; const cur = raw === undefined ? '' : (typeof raw === 'number' ? String(raw).replace('.', ',') : raw); if (fx.value !== cur) commitValue(U.sel, fx.value); }
-      const r = checkTask(t, l); U.fb = r; if (!r.ok) U.attempts++; render();
+      if (fx && !fx.disabled && U.sel) { const raw = c.cells[U.sel]; const cur = raw === undefined ? '' : (typeof raw === 'number' ? String(raw).replace('.', ',') : raw); if (normalizeInput(fx.value).trim() !== String(cur)) commitValue(U.sel, fx.value); }
+      const r = checkTask(t, l); U.fb = r; if (!r.ok) U.attempts++; else { c.maxTask = Math.max(c.maxTask || 0, c.i + 1); save(); } render();
       setTimeout(() => { const fb = document.querySelector('.fb'); if (fb) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 30);
       break;
     }
-    case 'nextTask': if (c.i < l.tasks.length - 1) c.i++; else { c.phase = 'quiz'; c.i = 0; } resetTaskUI(); save(); render(); scrollTop(); break;
-    case 'colmenu': U.menu = el.dataset.col; render(); break;
+    case 'nextTask': c.maxTask = Math.max(c.maxTask || 0, c.i + 1); if (c.i < l.tasks.length - 1) { c.i++; enterTask(); } else { c.phase = 'quiz'; c.i = firstUnanswered(c, l); } resetTaskUI(); save(); render(); scrollTop(); break;
+    case 'colmenu': history.pushState({ r: 'menu' }, ''); U.menu = el.dataset.col; render(); break;
     case 'menuClose': U.menu = null; render(); break;
     case 'sort': sortRows(el.dataset.col, el.dataset.dir); U.menu = null; U.fb = null; U.sel = null; render(); break;
     case 'filter': c.filter = { col: el.dataset.col, value: el.dataset.v }; U.menu = null; U.fb = null; U.sel = null; save(); render(); break;
@@ -482,6 +552,7 @@ function handle(act, el) {
     case 'answer': c.answers[c.i] = +el.dataset.i; save(); render(); setTimeout(() => { const fb = document.querySelector('.fb'); if (fb) fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, 30); break;
     case 'nextQ':
       if (c.i < l.quiz.length - 1) { c.i++; save(); render(); scrollTop(); }
+      else if (l.quiz.some((q, i) => c.answers[i] === undefined)) { c.i = firstUnanswered(c, l); save(); render(); scrollTop(); }
       else {
         const score = l.quiz.reduce((s, q, i) => s + (c.answers[i] === q.correct ? 1 : 0), 0);
         S.done[l.id] = { score, total: l.quiz.length, at: todayKey(), seconds: c.seconds || 0 };
@@ -515,7 +586,14 @@ $app.addEventListener('keydown', ev => {
   }
 });
 
-window.addEventListener('popstate', () => { if (U.route === 'lesson') { U.route = 'home'; resetTaskUI(); render(); } });
+window.addEventListener('popstate', () => {
+  if (U.notes || U.menu) { U.notes = null; U.menu = null; render(); return; }
+  if (U.route === 'lesson' && S.cur) {
+    if (isFirstStep(S.cur) || S.cur.phase === 'done') { U.route = 'home'; resetTaskUI(); render(); return; }
+    goPrev(); history.pushState({ r: 'lesson' }, ''); return;
+  }
+  if (U.route !== 'home') { U.route = 'home'; render(); }
+});
 
 // Çalışma süresi (ders ekranı açıkken)
 setInterval(() => {
