@@ -42,7 +42,7 @@ function shuffled(key, n) {
 }
 function nextLesson() { return L.find(l => !S.done[l.id]) || null; }
 function isUnlocked(id) { if (S.done[id]) return true; const n = nextLesson(); return n && n.id === id; }
-function fmtDur(sec) { if (sec < 60) return sec > 0 ? '1 dakikadan az' : '0 dk'; const m = Math.round(sec / 60); if (m < 60) return m + ' dk'; return Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk'; }
+function fmtDur(sec) { if (sec < 60) return sec > 0 ? '<1 dk' : '0 dk'; const m = Math.round(sec / 60); if (m < 60) return m + ' dk'; return Math.floor(m / 60) + ' sa ' + (m % 60) + ' dk'; }
 function toast(msg) { U.toast = msg; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { U.toast = null; render(); }, 2600); }
 
 /* ---------------- Tema ---------------- */
